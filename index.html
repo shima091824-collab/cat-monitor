@@ -201,9 +201,12 @@ const WF=['','.1','.2','.3','.4'].map(s=>'wifi.mac.address'+s);
 let HOME_AP=null, apAt=0;
 async function updateHomeAP(){
   if(Date.now()-apAt<3600000&&HOME_AP) return; apAt=Date.now();
-  const to=Math.floor(Date.now()/1000), r=await get('/messages?data='+encodeURIComponent(JSON.stringify({from:to-7*86400,to,fields:'timestamp,'+WF.join(',')})));
+  // 12/05 深夜の記録だけだと7日で8件しかなく（猫が家で寝て送信が止まる）判定が止まっていた［実測］→ 前後2分のGPSが家から20m以内の記録も材料にする。
+  const to=Math.floor(Date.now()/1000), r=await get('/messages?data='+encodeURIComponent(JSON.stringify({from:to-7*86400,to,fields:'timestamp,position.latitude,position.longitude,'+WF.join(',')})));
+  const g=HOME?r.filter(x=>x['position.latitude']&&x['position.longitude']).map(x=>[x.timestamp,map.distance(HOME,L.latLng(x['position.latitude'],x['position.longitude']))]):[];
+  const near=t=>{ let b=null; for(const p of g){ const d=Math.abs(p[0]-t); if(d<=120&&(!b||d<Math.abs(b[0]-t))) b=p } return !!b&&b[1]<=20 };
   const cnt={}; let n=0;
-  for(const x of r){ if(!x['wifi.mac.address']||(x.timestamp+9*3600)%86400>=6*3600) continue; n++; WF.forEach(k=>{ if(x[k]) cnt[x[k]]=(cnt[x[k]]||0)+1 }) }
+  for(const x of r){ if(!x['wifi.mac.address']) continue; if((x.timestamp+9*3600)%86400>=6*3600&&!near(x.timestamp)) continue; n++; WF.forEach(k=>{ if(x[k]) cnt[x[k]]=(cnt[x[k]]||0)+1 }) }
   if(n<10) return;
   const s=new Set(Object.keys(cnt).filter(m=>cnt[m]>=n*0.6)); HOME_AP=s.size?s:null;
 }
@@ -420,8 +423,9 @@ function paint(){
   $('ago').textContent=agoText(s);
   $('homeWarn').style.display=HOME?'none':'block';
   // 11/21 家のWi-FiがGPSより新しい記録で見えていれば、古いGPSの位置（車で帰宅中の点など）より優先して「家」とする
-  const homeNow=wifiHomeTs>lastPosTs, now=Date.now()/1000;
-  const dist=(HOME&&lastPos)?Math.round(map.distance(HOME,lastPos)):null, out=!homeNow&&dist!=null&&dist>ALARM_M;
+  const dist=(HOME&&lastPos)?Math.round(map.distance(HOME,lastPos)):null, now=Date.now()/1000;
+  // 12/05 家のWi-Fiの9秒後に家の中でずれたGPS（34m）が届いた［実測］→ 最後のGPSの3分前以降に家のWi-Fiが見えていて、GPSが100m以内なら「家」
+  const homeNow=wifiHomeTs>0&&wifiHomeTs>lastPosTs-180&&(dist==null||dist<=100), out=!homeNow&&dist!=null&&dist>ALARM_M;
   const pl=$('ploc'), pm=(now-lastPosTs)/60;
   if(homeNow){ pl.className='h'; pl.textContent='🏠 家のWi-Fi圏内（'+hm(wifiHomeTs)+'）' }
   else if(lastPosTs&&pm>30){ pl.className='o'; pl.textContent='⚠ '+(pm<60?Math.floor(pm)+'分':Math.floor(pm/60)+'時間')+'前の位置' }

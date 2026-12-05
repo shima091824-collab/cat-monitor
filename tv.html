@@ -446,7 +446,7 @@ function updateHomeAP() {
 }
 function _updateHomeAP() {
   _updateHomeAP = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee6() {
-    var to, r, cnt, n, _loop2, _i12, s;
+    var to, r, g, near, cnt, n, _loop2, _ret2, _i14, s;
     return _regenerator().w(function (_context7) {
       while (1) switch (_context7.n) {
         case 0:
@@ -457,15 +457,30 @@ function _updateHomeAP() {
           return _context7.a(2);
         case 1:
           apAt = Date.now();
+          // 12/05 深夜の記録だけだと7日で8件しかなく（猫が家で寝て送信が止まる）判定が止まっていた［実測］→ 前後2分のGPSが家から20m以内の記録も材料にする。
           to = Math.floor(Date.now() / 1000);
           _context7.n = 2;
           return get('/messages?data=' + encodeURIComponent(JSON.stringify({
             from: to - 7 * 86400,
             to: to,
-            fields: 'timestamp,' + WF.join(',')
+            fields: 'timestamp,position.latitude,position.longitude,' + WF.join(',')
           })));
         case 2:
           r = _context7.v;
+          g = HOME ? r.filter(function (x) {
+            return x['position.latitude'] && x['position.longitude'];
+          }).map(function (x) {
+            return [x.timestamp, map.distance(HOME, L.latLng(x['position.latitude'], x['position.longitude']))];
+          }) : [];
+          near = function near(t) {
+            var b = null;
+            for (var _i12 = 0; _i12 < g.length; _i12++) {
+              var p = g[_i12];
+              var d = Math.abs(p[0] - t);
+              if (d <= 120 && (!b || d < Math.abs(b[0] - t))) b = p;
+            }
+            return !!b && b[1] <= 20;
+          };
           cnt = {};
           n = 0;
           _loop2 = /*#__PURE__*/_regenerator().m(function _loop2() {
@@ -473,37 +488,44 @@ function _updateHomeAP() {
             return _regenerator().w(function (_context6) {
               while (1) switch (_context6.n) {
                 case 0:
-                  x = r[_i12];
-                  if (!(!x['wifi.mac.address'] || (x.timestamp + 9 * 3600) % 86400 >= 6 * 3600)) {
+                  x = r[_i14];
+                  if (x['wifi.mac.address']) {
                     _context6.n = 1;
                     break;
                   }
-                  return _context6.a(2, 1);
+                  return _context6.a(2, 0);
                 case 1:
+                  if (!((x.timestamp + 9 * 3600) % 86400 >= 6 * 3600 && !near(x.timestamp))) {
+                    _context6.n = 2;
+                    break;
+                  }
+                  return _context6.a(2, 0);
+                case 2:
                   n++;
                   WF.forEach(function (k) {
                     if (x[k]) cnt[x[k]] = (cnt[x[k]] || 0) + 1;
                   });
-                case 2:
+                case 3:
                   return _context6.a(2);
               }
             }, _loop2);
           });
-          _i12 = 0;
+          _i14 = 0;
         case 3:
-          if (!(_i12 < r.length)) {
+          if (!(_i14 < r.length)) {
             _context7.n = 6;
             break;
           }
           return _context7.d(_regeneratorValues(_loop2()), 4);
         case 4:
-          if (!_context7.v) {
+          _ret2 = _context7.v;
+          if (!(_ret2 === 0)) {
             _context7.n = 5;
             break;
           }
           return _context7.a(3, 5);
         case 5:
-          _i12++;
+          _i14++;
           _context7.n = 3;
           break;
         case 6:
@@ -1413,9 +1435,10 @@ function paint() {
   $('ago').textContent = agoText(s);
   $('homeWarn').style.display = HOME ? 'none' : 'block';
   // 11/21 家のWi-FiがGPSより新しい記録で見えていれば、古いGPSの位置（車で帰宅中の点など）より優先して「家」とする
-  var homeNow = wifiHomeTs > lastPosTs,
-    now = Date.now() / 1000;
   var dist = HOME && lastPos ? Math.round(map.distance(HOME, lastPos)) : null,
+    now = Date.now() / 1000;
+  // 12/05 家のWi-Fiの9秒後に家の中でずれたGPS（34m）が届いた［実測］→ 最後のGPSの3分前以降に家のWi-Fiが見えていて、GPSが100m以内なら「家」
+  var homeNow = wifiHomeTs > 0 && wifiHomeTs > lastPosTs - 180 && (dist == null || dist <= 100),
     out = !homeNow && dist != null && dist > ALARM_M;
   var pl = $('ploc'),
     pm = (now - lastPosTs) / 60;
@@ -1475,7 +1498,7 @@ function tick(_x7) {
 }
 function _tick() {
   _tick = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee10(force) {
-    var t, tel, v, lat, lon, wts, b, chg, full, chgTs, f, ev, day0, msgs, _i14, x, _t9;
+    var t, tel, v, lat, lon, wts, b, chg, full, chgTs, f, ev, day0, msgs, _i16, x, _t9;
     return _regenerator().w(function (_context11) {
       while (1) switch (_context11.p = _context11.n) {
         case 0:
@@ -1563,8 +1586,8 @@ function _tick() {
           })));
         case 5:
           msgs = _context11.v;
-          for (_i14 = 0; _i14 < msgs.length; _i14++) {
-            x = msgs[_i14];
+          for (_i16 = 0; _i16 < msgs.length; _i16++) {
+            x = msgs[_i16];
             if (x.timestamp > trailLast) trailLast = x.timestamp;
             if (x['position.latitude'] && x['position.valid'] !== false) {
               trailPts.push([x['position.latitude'], x['position.longitude']]);
@@ -1606,6 +1629,6 @@ window.__ok=1;
 </script>
 <div id="diag" style="display:none;position:fixed;left:0;right:0;bottom:0;z-index:20000;background:#000;color:#0f0;font:2.4vh monospace;padding:1vh;word-break:break-all"></div>
 <script>if(!window.__ok&&window.__diagShow){window.__diagShow("ブラウザ: "+navigator.userAgent);window.__diagShow("版 tv8 / 本体の動作: 止まっている")}</script>
-<script>(function(){var V="202611202329";function chk(){try{var x=new XMLHttpRequest();x.open("GET",location.pathname+"?t="+new Date().getTime(),true);x.onload=function(){var m=/var V="(\d+)"/.exec(x.responseText);if(x.status===200&&m&&m[1]!==V){location.replace(location.pathname+"?v="+m[1])}};x.send()}catch(e){}}chk();setInterval(chk,1800000)})();</script>
+<script>(function(){var V="202612050944";function chk(){try{var x=new XMLHttpRequest();x.open("GET",location.pathname+"?t="+new Date().getTime(),true);x.onload=function(){var m=/var V="(\d+)"/.exec(x.responseText);if(x.status===200&&m&&m[1]!==V){location.replace(location.pathname+"?v="+m[1])}};x.send()}catch(e){}}chk();setInterval(chk,1800000)})();</script>
 </body>
 </html>
