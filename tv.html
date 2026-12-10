@@ -37,6 +37,12 @@
   /* 11/12 地図／航空写真の切り替え（オーナー指示） */
   #basemap{position:absolute;right:1.4vw;top:2vh;z-index:1000;height:6vh;padding:0 1.6vh;font-size:2.6vh;font-weight:bold;border-radius:1.2vh;border:0;background:rgba(20,20,20,.82);color:#fff}
   #basemap:focus{outline:4px solid #ffd54a}
+  /* 12/11 エリア分析（オーナー指示：地図ボタンの下） */
+  #areaBtn{position:absolute;right:1.4vw;top:9vh;z-index:1000;height:6vh;padding:0 1.6vh;font-size:2.6vh;font-weight:bold;border-radius:1.2vh;border:0;background:rgba(20,20,20,.82);color:#fff}
+  #areaBtn:focus{outline:4px solid #ffd54a}
+  #areaBtn.on{background:#c0392b}
+  #areaInfo{position:absolute;left:1.4vw;top:2vh;z-index:1000;display:none;max-width:60%;background:rgba(0,0,0,.78);color:#fff;border-radius:1vh;padding:1vh 1.4vh;font-size:2vh;line-height:1.4}
+  .atag{position:absolute;transform:translate(-50%,-140%);white-space:nowrap;background:#fff;color:#111;font-weight:700;font-size:1.8vh;padding:2px 8px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.6)}
   .tlabel{background:rgba(20,20,20,.85);color:#fff;border:0;border-radius:6px;font-size:1.7vh;font-weight:700;padding:2px 6px;box-shadow:none}
   .tlabel:before{display:none}
   .tlabel.leaflet-interactive{cursor:pointer}
@@ -132,6 +138,8 @@
     </div>
     <div id="zoom"><button id="zin" title="拡大">＋</button><button id="zout" title="縮小">－</button></div>
     <button id="basemap" title="地図と航空写真を切り替え">航空写真</button>
+    <button id="areaBtn" title="よく行く場所を色で表示">エリア分析</button>
+    <div id="areaInfo"></div>
   </div>
   <div id="side">
     <div class="title">ねこモニター（MT710）</div>
@@ -1319,6 +1327,247 @@ $('basemap').textContent = baseKey === 'photo' ? '地図' : '航空写真';
 $('basemap').onclick = function () {
   return setBase(baseKey === 'photo' ? 'map' : 'photo');
 };
+// 12/11 エリア分析（オーナー指示）：装着開始（10/19）からの記録で、15m四方ごとに「いた時間」を色で表す。
+// 位置はページにも保存にも残さない（押すたびにブラウザの中で計算）。数え方は ~/cat_alarm/heatmap/make_heat.py と同じ：
+// 家の円（20m）の中＝休んでいる時間は数えない／家のWi-Fiの後の40m以内は家の中のずれとして除く／時速15km超（車）と家から2km超は除く／
+// 1点の重み＝次の点までの時間（最大10分）。
+var AREA_FROM = 1792335600; // 2026-10-19 00:00 JST
+var areaOn = false,
+  areaCache = null,
+  areaAt = 0;
+var areaLayer = L.layerGroup();
+function areaData() {
+  return _areaData.apply(this, arguments);
+}
+function _areaData() {
+  _areaData = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee1() {
+    var to, rows, t, r, _i16, x, f, pts, _i18, _x8, p, d, C, ky, kx, cells, total, i, _pts$i, ts, _p, _d, w, key, list;
+    return _regenerator().w(function (_context10) {
+      while (1) switch (_context10.n) {
+        case 0:
+          if (!(areaCache && Date.now() - areaAt < 3600000)) {
+            _context10.n = 1;
+            break;
+          }
+          return _context10.a(2, areaCache);
+        case 1:
+          to = Math.floor(Date.now() / 1000), rows = [];
+          t = AREA_FROM;
+        case 2:
+          if (!(t < to)) {
+            _context10.n = 5;
+            break;
+          }
+          $('areaInfo').textContent = 'エリア分析：読み込み中… ' + Math.round((t - AREA_FROM) / (to - AREA_FROM) * 100) + '%';
+          _context10.n = 3;
+          return get('/messages?data=' + encodeURIComponent(JSON.stringify({
+            from: t,
+            to: Math.min(t + 2 * 86400 - 1, to),
+            fields: 'timestamp,position.latitude,position.longitude,position.valid,position.speed,' + WF.join(',')
+          })));
+        case 3:
+          r = _context10.v;
+          for (_i16 = 0; _i16 < r.length; _i16++) {
+            x = r[_i16];
+            rows.push(x);
+          }
+        case 4:
+          t += 2 * 86400;
+          _context10.n = 2;
+          break;
+        case 5:
+          f = homeWifiFilter(), pts = [];
+          _i18 = 0;
+        case 6:
+          if (!(_i18 < rows.length)) {
+            _context10.n = 11;
+            break;
+          }
+          _x8 = rows[_i18];
+          if (f(_x8)) {
+            _context10.n = 7;
+            break;
+          }
+          return _context10.a(3, 10);
+        case 7:
+          if (!((_x8['position.speed'] || 0) > 15)) {
+            _context10.n = 8;
+            break;
+          }
+          return _context10.a(3, 10);
+        case 8:
+          p = L.latLng(_x8['position.latitude'], _x8['position.longitude']), d = map.distance(HOME, p);
+          if (!(d > 2000)) {
+            _context10.n = 9;
+            break;
+          }
+          return _context10.a(3, 10);
+        case 9:
+          pts.push([_x8.timestamp, p, d]);
+        case 10:
+          _i18++;
+          _context10.n = 6;
+          break;
+        case 11:
+          C = 15, ky = 110540, kx = 111320 * Math.cos(HOME.lat * Math.PI / 180), cells = {};
+          total = 0;
+          i = 0;
+        case 12:
+          if (!(i < pts.length)) {
+            _context10.n = 15;
+            break;
+          }
+          _pts$i = pts[i], ts = _pts$i[0], _p = _pts$i[1], _d = _pts$i[2];
+          if (!(_d <= HOME_M)) {
+            _context10.n = 13;
+            break;
+          }
+          return _context10.a(3, 14);
+        case 13:
+          w = Math.min(i + 1 < pts.length ? pts[i + 1][0] - ts : 60, 600) / 60;
+          key = Math.floor((_p.lng - HOME.lng) * kx / C) + ',' + Math.floor((_p.lat - HOME.lat) * ky / C);
+          cells[key] = (cells[key] || 0) + w;
+          total += w;
+        case 14:
+          i++;
+          _context10.n = 12;
+          break;
+        case 15:
+          list = Object.keys(cells).map(function (k) {
+            var _k$split$map = k.split(',').map(Number),
+              cx = _k$split$map[0],
+              cy = _k$split$map[1];
+            return {
+              lat: HOME.lat + (cy + .5) * C / ky,
+              lng: HOME.lng + (cx + .5) * C / kx,
+              m: cells[k],
+              dy: C / 2 / ky,
+              dx: C / 2 / kx
+            };
+          });
+          areaCache = {
+            list: list,
+            total: total,
+            days: Math.round((to - AREA_FROM) / 86400)
+          };
+          areaAt = Date.now();
+          return _context10.a(2, areaCache);
+      }
+    }, _callee1);
+  }));
+  return _areaData.apply(this, arguments);
+}
+function showArea() {
+  return _showArea.apply(this, arguments);
+}
+function _showArea() {
+  _showArea = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee10() {
+    var info, a, mx, col, fmt, near, _t8;
+    return _regenerator().w(function (_context11) {
+      while (1) switch (_context11.p = _context11.n) {
+        case 0:
+          info = $('areaInfo');
+          info.style.display = 'block';
+          if (HOME) {
+            _context11.n = 1;
+            break;
+          }
+          info.textContent = 'エリア分析：家の位置がまだ計算できていません';
+          return _context11.a(2);
+        case 1:
+          _context11.p = 1;
+          _context11.n = 2;
+          return areaData();
+        case 2:
+          a = _context11.v;
+          if (areaOn) {
+            _context11.n = 3;
+            break;
+          }
+          return _context11.a(2);
+        case 3:
+          areaLayer.clearLayers();
+          mx = Math.max.apply(null, a.list.map(function (c) {
+            return c.m;
+          }).concat([1]));
+          col = function col(u) {
+            return u < .1 ? '#ffe08a' : u < .3 ? '#ff9a3c' : u < .6 ? '#f0502a' : '#a0102a';
+          };
+          a.list.forEach(function (c) {
+            var u = Math.sqrt(c.m / mx);
+            L.rectangle([[c.lat - c.dy, c.lng - c.dx], [c.lat + c.dy, c.lng + c.dx]], {
+              stroke: false,
+              fillColor: col(u),
+              fillOpacity: .25 + .5 * u
+            }).bindPopup('約' + (c.m < 60 ? Math.round(c.m) + '分' : (c.m / 60).toFixed(1) + '時間')).addTo(areaLayer);
+          });
+          fmt = function fmt(m) {
+            return m < 60 ? Math.round(m) + '分' : Math.round(m / 60) + '時間';
+          };
+          a.list.slice().sort(function (x, y) {
+            return y.m - x.m;
+          }).slice(0, 3).forEach(function (c, i) {
+            return L.marker([c.lat, c.lng], {
+              interactive: false,
+              keyboard: false,
+              icon: L.divIcon({
+                className: '',
+                iconSize: [0, 0],
+                html: '<div class="atag">' + (i + 1) + '位 約' + fmt(c.m) + '</div>'
+              })
+            }).addTo(areaLayer);
+          });
+          L.circle(HOME, {
+            radius: HOME_M,
+            color: '#3d8bff',
+            weight: 4,
+            fill: true,
+            fillOpacity: .15,
+            interactive: false
+          }).addTo(areaLayer);
+          areaLayer.addTo(map);
+          info.innerHTML = '<b>エリア分析（よく行く場所）</b><br>10/19〜今日（約' + a.days + '日）・家の円の外にいた時間 合計 約' + Math.round(a.total / 60) + '時間<br>' + '<span style="color:#ffe08a">■</span>少し <span style="color:#ff9a3c">■</span><span style="color:#f0502a">■</span><span style="color:#a0102a">■</span>長い（15m四方ごと・四角を押すと時間）';
+          near = a.list.filter(function (c) {
+            return c.m >= 5 && map.distance(HOME, [c.lat, c.lng]) <= 300;
+          }).map(function (c) {
+            return [c.lat, c.lng];
+          });
+          map.fitBounds(L.latLngBounds(near.concat([[HOME.lat, HOME.lng]])), {
+            padding: [20, 20],
+            maxZoom: 19
+          });
+          _context11.n = 5;
+          break;
+        case 4:
+          _context11.p = 4;
+          _t8 = _context11.v;
+          info.textContent = 'エリア分析：読み込みに失敗しました';
+          if (window.__diagShow) window.__diagShow('area: ' + _t8.message);
+        case 5:
+          return _context11.a(2);
+      }
+    }, _callee10, null, [[1, 4]]);
+  }));
+  return _showArea.apply(this, arguments);
+}
+$('areaBtn').onclick = function () {
+  areaOn = !areaOn;
+  var b = $('areaBtn');
+  if (areaOn) {
+    b.textContent = 'エリア分析を閉じる';
+    b.className = 'on';
+    map.removeLayer(trailLayer);
+    map.removeLayer(timeLayer);
+    showArea();
+  } else {
+    b.textContent = 'エリア分析';
+    b.className = '';
+    map.removeLayer(areaLayer);
+    $('areaInfo').style.display = 'none';
+    trailLayer.addTo(map);
+    timeLayer.addTo(map);
+  }
+};
 function gkeyLabel() {
   var b = document.getElementById('gkeyBtn');
   if (!b) return;
@@ -1369,44 +1618,44 @@ function get(_x6) {
   return _get.apply(this, arguments);
 }
 function _get() {
-  _get = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee1(path) {
-    var r, _t8;
-    return _regenerator().w(function (_context10) {
-      while (1) switch (_context10.n) {
+  _get = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee11(path) {
+    var r, _t9;
+    return _regenerator().w(function (_context12) {
+      while (1) switch (_context12.n) {
         case 0:
-          _context10.n = 1;
+          _context12.n = 1;
           return fetch(API + path, {
             headers: {
               Authorization: 'FlespiToken ' + token
             }
           });
         case 1:
-          r = _context10.v;
+          r = _context12.v;
           if (!(r.status === 401 || r.status === 403)) {
-            _context10.n = 2;
+            _context12.n = 2;
             break;
           }
           throw new Error('auth');
         case 2:
           if (r.ok) {
-            _context10.n = 3;
+            _context12.n = 3;
             break;
           }
           throw new Error('http ' + r.status);
         case 3:
-          _context10.n = 4;
+          _context12.n = 4;
           return r.json();
         case 4:
-          _t8 = _context10.v.result;
-          if (_t8) {
-            _context10.n = 5;
+          _t9 = _context12.v.result;
+          if (_t9) {
+            _context12.n = 5;
             break;
           }
-          _t8 = [];
+          _t9 = [];
         case 5:
-          return _context10.a(2, _t8);
+          return _context12.a(2, _t9);
       }
-    }, _callee1);
+    }, _callee11);
   }));
   return _get.apply(this, arguments);
 } // 10/31 テレビ（Firefox 34）は toLocaleTimeString の指定を無視して秒まで出した［オーナー報告］→ 日本時間の HH:MM を自前で作る
@@ -1514,29 +1763,29 @@ function tick(_x7) {
   return _tick.apply(this, arguments);
 }
 function _tick() {
-  _tick = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee10(force) {
-    var t, tel, v, lat, lon, wts, b, chg, full, chgTs, f, ev, day0, msgs, _i16, x, _t9;
-    return _regenerator().w(function (_context11) {
-      while (1) switch (_context11.p = _context11.n) {
+  _tick = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee12(force) {
+    var t, tel, v, lat, lon, wts, b, chg, full, chgTs, f, ev, day0, msgs, _i20, x, _t0;
+    return _regenerator().w(function (_context13) {
+      while (1) switch (_context13.p = _context13.n) {
         case 0:
           if (token) {
-            _context11.n = 1;
+            _context13.n = 1;
             break;
           }
           showSetup();
-          return _context11.a(2);
+          return _context13.a(2);
         case 1:
-          _context11.p = 1;
-          _context11.n = 2;
+          _context13.p = 1;
+          _context13.n = 2;
           return updateHome().catch(function () {});
         case 2:
-          _context11.n = 3;
+          _context13.n = 3;
           return updateHomeAP().catch(function () {});
         case 3:
-          _context11.n = 4;
+          _context13.n = 4;
           return get('/telemetry/position.latitude,position.longitude,position.valid,timestamp,server.timestamp,battery.level,battery.voltage,battery.charging.status,event.code,' + WF.join(','));
         case 4:
-          t = _context11.v[0];
+          t = _context13.v[0];
           tel = t && t.telemetry || {};
           v = function v(k) {
             return tel[k] && tel[k].value;
@@ -1585,7 +1834,7 @@ function _tick() {
           if (viewDay === null || viewDay === trailDay && day0 !== trailDay && viewDay >= day0 - 86400 && isToday) viewDay = day0;
           isToday = viewDay === day0;
           if (!isToday) {
-            _context11.n = 6;
+            _context13.n = 6;
             break;
           }
           if (trailDay !== day0) {
@@ -1597,15 +1846,15 @@ function _tick() {
             timeLayer.clearLayers();
             trailLayer.clearLayers();
           }
-          _context11.n = 5;
+          _context13.n = 5;
           return get('/messages?data=' + encodeURIComponent(JSON.stringify({
             from: trailLast + 1,
             fields: 'timestamp,position.latitude,position.longitude,position.valid,' + WF.join(',')
           })));
         case 5:
-          msgs = _context11.v;
-          for (_i16 = 0; _i16 < msgs.length; _i16++) {
-            x = msgs[_i16];
+          msgs = _context13.v;
+          for (_i20 = 0; _i20 < msgs.length; _i20++) {
+            x = msgs[_i20];
             if (x.timestamp > trailLast) trailLast = x.timestamp;
             if (todayFilter(x)) {
               trailPts.push([x['position.latitude'], x['position.longitude']]);
@@ -1619,24 +1868,24 @@ function _tick() {
         case 6:
           showDayLabel();
           paint();
-          _context11.n = 8;
+          _context13.n = 8;
           break;
         case 7:
-          _context11.p = 7;
-          _t9 = _context11.v;
-          if (_t9.message === 'auth') {
+          _context13.p = 7;
+          _t0 = _context13.v;
+          if (_t0.message === 'auth') {
             $('status').className = 'bad';
             $('status').textContent = 'トークンが使えません';
             showSetup();
           } else {
             $('status').className = 'bad';
             $('status').textContent = '通信エラー（再試行中）';
-            if (window.__diagShow) window.__diagShow('tick: ' + _t9.message);
+            if (window.__diagShow) window.__diagShow('tick: ' + _t0.message);
           } // テレビ用の診断表示（tv.html のみ）
         case 8:
-          return _context11.a(2);
+          return _context13.a(2);
       }
-    }, _callee10, null, [[1, 7]]);
+    }, _callee12, null, [[1, 7]]);
   }));
   return _tick.apply(this, arguments);
 } // 10/27 「電池の残り」行は削除（オーナー：休んでいる間は減り方が変わり当てにならない）
@@ -1647,6 +1896,6 @@ window.__ok=1;
 </script>
 <div id="diag" style="display:none;position:fixed;left:0;right:0;bottom:0;z-index:20000;background:#000;color:#0f0;font:2.4vh monospace;padding:1vh;word-break:break-all"></div>
 <script>if(!window.__ok&&window.__diagShow){window.__diagShow("ブラウザ: "+navigator.userAgent);window.__diagShow("版 tv8 / 本体の動作: 止まっている")}</script>
-<script>(function(){var V="202612102306";function chk(){try{var x=new XMLHttpRequest();x.open("GET",location.pathname+"?t="+new Date().getTime(),true);x.onload=function(){var m=/var V="(\d+)"/.exec(x.responseText);if(x.status===200&&m&&m[1]!==V){location.replace(location.pathname+"?v="+m[1])}};x.send()}catch(e){}}chk();setInterval(chk,1800000)})();</script>
+<script>(function(){var V="202612102329";function chk(){try{var x=new XMLHttpRequest();x.open("GET",location.pathname+"?t="+new Date().getTime(),true);x.onload=function(){var m=/var V="(\d+)"/.exec(x.responseText);if(x.status===200&&m&&m[1]!==V){location.replace(location.pathname+"?v="+m[1])}};x.send()}catch(e){}}chk();setInterval(chk,1800000)})();</script>
 </body>
 </html>

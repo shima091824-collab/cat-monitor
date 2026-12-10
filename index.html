@@ -36,6 +36,12 @@
   /* 11/12 地図／航空写真の切り替え（オーナー指示） */
   #basemap{position:absolute;right:1.4vw;top:2vh;z-index:1000;height:6vh;padding:0 1.6vh;font-size:2.6vh;font-weight:bold;border-radius:1.2vh;border:0;background:rgba(20,20,20,.82);color:#fff}
   #basemap:focus{outline:4px solid #ffd54a}
+  /* 12/11 エリア分析（オーナー指示：地図ボタンの下） */
+  #areaBtn{position:absolute;right:1.4vw;top:9vh;z-index:1000;height:6vh;padding:0 1.6vh;font-size:2.6vh;font-weight:bold;border-radius:1.2vh;border:0;background:rgba(20,20,20,.82);color:#fff}
+  #areaBtn:focus{outline:4px solid #ffd54a}
+  #areaBtn.on{background:#c0392b}
+  #areaInfo{position:absolute;left:1.4vw;top:2vh;z-index:1000;display:none;max-width:60%;background:rgba(0,0,0,.78);color:#fff;border-radius:1vh;padding:1vh 1.4vh;font-size:2vh;line-height:1.4}
+  .atag{position:absolute;transform:translate(-50%,-140%);white-space:nowrap;background:#fff;color:#111;font-weight:700;font-size:1.8vh;padding:2px 8px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.6)}
   .tlabel{background:rgba(20,20,20,.85);color:#fff;border:0;border-radius:6px;font-size:1.7vh;font-weight:700;padding:2px 6px;box-shadow:none}
   .tlabel:before{display:none}
   .tlabel.leaflet-interactive{cursor:pointer}
@@ -117,6 +123,8 @@
     </div>
     <div id="zoom"><button id="zin" title="拡大">＋</button><button id="zout" title="縮小">－</button></div>
     <button id="basemap" title="地図と航空写真を切り替え">航空写真</button>
+    <button id="areaBtn" title="よく行く場所を色で表示">エリア分析</button>
+    <div id="areaInfo"></div>
   </div>
   <div id="side">
     <div class="title">ねこモニター（MT710）</div>
@@ -403,6 +411,56 @@ const panBy=(fx,fy)=>{const z=map.getSize(); map.panBy([z.x*fx/3,z.y*fy/3])};
 $('up').onclick=()=>panBy(0,-1); $('down').onclick=()=>panBy(0,1); $('left').onclick=()=>panBy(-1,0); $('right').onclick=()=>panBy(1,0);
 $('zin').onclick=()=>map.zoomIn(); $('zout').onclick=()=>map.zoomOut();
 $('basemap').textContent=baseKey==='photo'?'地図':'航空写真'; $('basemap').onclick=()=>setBase(baseKey==='photo'?'map':'photo');
+// 12/11 エリア分析（オーナー指示）：装着開始（10/19）からの記録で、15m四方ごとに「いた時間」を色で表す。
+// 位置はページにも保存にも残さない（押すたびにブラウザの中で計算）。数え方は ~/cat_alarm/heatmap/make_heat.py と同じ：
+// 家の円（20m）の中＝休んでいる時間は数えない／家のWi-Fiの後の40m以内は家の中のずれとして除く／時速15km超（車）と家から2km超は除く／
+// 1点の重み＝次の点までの時間（最大10分）。
+const AREA_FROM=1792335600;   // 2026-10-19 00:00 JST
+let areaOn=false, areaCache=null, areaAt=0;
+const areaLayer=L.layerGroup();
+async function areaData(){
+  if(areaCache&&Date.now()-areaAt<3600000) return areaCache;
+  const to=Math.floor(Date.now()/1000), rows=[];
+  for(let t=AREA_FROM;t<to;t+=2*86400){
+    $('areaInfo').textContent='エリア分析：読み込み中… '+Math.round((t-AREA_FROM)/(to-AREA_FROM)*100)+'%';
+    const r=await get('/messages?data='+encodeURIComponent(JSON.stringify({from:t,to:Math.min(t+2*86400-1,to),fields:'timestamp,position.latitude,position.longitude,position.valid,position.speed,'+WF.join(',')})));
+    for(const x of r) rows.push(x);
+  }
+  const f=homeWifiFilter(), pts=[];
+  for(const x of rows){ if(!f(x)) continue; if((x['position.speed']||0)>15) continue;
+    const p=L.latLng(x['position.latitude'],x['position.longitude']), d=map.distance(HOME,p); if(d>2000) continue; pts.push([x.timestamp,p,d]) }
+  const C=15, ky=110540, kx=111320*Math.cos(HOME.lat*Math.PI/180), cells={}; let total=0;
+  for(let i=0;i<pts.length;i++){ const [ts,p,d]=pts[i]; if(d<=HOME_M) continue;
+    const w=Math.min(i+1<pts.length?pts[i+1][0]-ts:60,600)/60;
+    const key=Math.floor((p.lng-HOME.lng)*kx/C)+','+Math.floor((p.lat-HOME.lat)*ky/C); cells[key]=(cells[key]||0)+w; total+=w }
+  const list=Object.keys(cells).map(k=>{ const [cx,cy]=k.split(',').map(Number);
+    return {lat:HOME.lat+(cy+.5)*C/ky, lng:HOME.lng+(cx+.5)*C/kx, m:cells[k], dy:C/2/ky, dx:C/2/kx} });
+  areaCache={list,total,days:Math.round((to-AREA_FROM)/86400)}; areaAt=Date.now(); return areaCache;
+}
+async function showArea(){
+  const info=$('areaInfo'); info.style.display='block';
+  if(!HOME){ info.textContent='エリア分析：家の位置がまだ計算できていません'; return }
+  try{
+    const a=await areaData(); if(!areaOn) return;
+    areaLayer.clearLayers();
+    const mx=Math.max.apply(null,a.list.map(c=>c.m).concat([1]));
+    const col=u=>u<.1?'#ffe08a':u<.3?'#ff9a3c':u<.6?'#f0502a':'#a0102a';
+    a.list.forEach(c=>{ const u=Math.sqrt(c.m/mx);
+      L.rectangle([[c.lat-c.dy,c.lng-c.dx],[c.lat+c.dy,c.lng+c.dx]],{stroke:false,fillColor:col(u),fillOpacity:.25+.5*u}).bindPopup('約'+(c.m<60?Math.round(c.m)+'分':(c.m/60).toFixed(1)+'時間')).addTo(areaLayer) });
+    const fmt=m=>m<60?Math.round(m)+'分':Math.round(m/60)+'時間';
+    a.list.slice().sort((x,y)=>y.m-x.m).slice(0,3).forEach((c,i)=>
+      L.marker([c.lat,c.lng],{interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[0,0],html:'<div class="atag">'+(i+1)+'位 約'+fmt(c.m)+'</div>'})}).addTo(areaLayer));
+    L.circle(HOME,{radius:HOME_M,color:'#3d8bff',weight:4,fill:true,fillOpacity:.15,interactive:false}).addTo(areaLayer);
+    areaLayer.addTo(map);
+    info.innerHTML='<b>エリア分析（よく行く場所）</b><br>10/19〜今日（約'+a.days+'日）・家の円の外にいた時間 合計 約'+Math.round(a.total/60)+'時間<br>'+
+      '<span style="color:#ffe08a">■</span>少し <span style="color:#ff9a3c">■</span><span style="color:#f0502a">■</span><span style="color:#a0102a">■</span>長い（15m四方ごと・四角を押すと時間）';
+    const near=a.list.filter(c=>c.m>=5&&map.distance(HOME,[c.lat,c.lng])<=300).map(c=>[c.lat,c.lng]);
+    map.fitBounds(L.latLngBounds(near.concat([[HOME.lat,HOME.lng]])),{padding:[20,20],maxZoom:19});
+  }catch(e){ info.textContent='エリア分析：読み込みに失敗しました'; if(window.__diagShow) window.__diagShow('area: '+e.message) }
+}
+$('areaBtn').onclick=()=>{ areaOn=!areaOn; const b=$('areaBtn');
+  if(areaOn){ b.textContent='エリア分析を閉じる'; b.className='on'; map.removeLayer(trailLayer); map.removeLayer(timeLayer); showArea() }
+  else { b.textContent='エリア分析'; b.className=''; map.removeLayer(areaLayer); $('areaInfo').style.display='none'; trailLayer.addTo(map); timeLayer.addTo(map) } };
 function gkeyLabel(){ const b=document.getElementById('gkeyBtn'); if(!b) return; const k=gkey();
   // 11/12 テレビで手入力したキーの確かめ用：文字数と最後の4文字、Google に断られた時はその理由を出す
   b.textContent=!k?'Googleキー':gErr?'Googleキー：使えません（'+gErr+'・'+k.length+'文字・末尾 '+k.slice(-4)+'）':'Googleキー（入力済み・'+k.length+'文字・末尾 '+k.slice(-4)+'）' }
