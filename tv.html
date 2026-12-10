@@ -1030,6 +1030,25 @@ var trailDay = 0,
   trailLast = 0,
   viewDay = null,
   isToday = true;
+// 12/11 こたつで寝ているのに線が出た（オーナー）：家のWi-Fiが見えた後、GPSが家から13〜36mを行き来していた［実測］＝家の中のずれ。
+// → 家のWi-Fiが見えた後は、GPSが家から HOMEWIFI_M 以内の点を線に使わない。HOMEWIFI_M を超えた点が来たら外出として線を再開。
+// （GPSとWi-Fiは同じ記録に入らない［実測］。Wi-Fiが送られるのはGPSが取れない時だけ）
+var HOMEWIFI_M = 40;
+function homeWifiFilter() {
+  var inHome = false;
+  return function (x) {
+    if (x['wifi.mac.address'] && HOME_AP && WF.some(function (k) {
+      return x[k] && HOME_AP.has(x[k]);
+    })) inHome = true;
+    if (!(x['position.latitude'] && x['position.valid'] !== false)) return false;
+    if (!HOME || !HOME_AP) return true;
+    var d = map.distance(HOME, L.latLng(x['position.latitude'], x['position.longitude']));
+    if (inHome && d <= HOMEWIFI_M) return false;
+    if (d > HOMEWIFI_M) inHome = false;
+    return true;
+  };
+}
+var todayFilter = homeWifiFilter();
 // 軌跡に時刻の目印（10/27 オーナー指摘：家の周りで札が重なる → 減らしすぎ → もう少し出したい）
 // その日いちばん長くいた場所（緯度・経度の中央値）から HOME_M 以内は札を付けない（最初と最後の点は除く）。
 // 外では LABEL_MIN 分ごとに候補を作り、画面上で既に置いた札と重なるものだけ省く。拡大すると札が増える。
@@ -1196,13 +1215,11 @@ function _loadPast() {
           return get('/messages?data=' + encodeURIComponent(JSON.stringify({
             from: d,
             to: d + 86399,
-            fields: 'timestamp,position.latitude,position.longitude,position.valid'
+            fields: 'timestamp,position.latitude,position.longitude,position.valid,' + WF.join(',')
           })));
         case 1:
           msgs = _context0.v;
-          ok = msgs.filter(function (x) {
-            return x['position.latitude'] && x['position.valid'] !== false;
-          });
+          ok = msgs.filter(homeWifiFilter());
           pts = ok.map(function (x) {
             return [x['position.latitude'], x['position.longitude']];
           });
@@ -1576,20 +1593,21 @@ function _tick() {
             trailPts = [];
             trailTs = [];
             trailLast = day0 - 1;
+            todayFilter = homeWifiFilter();
             timeLayer.clearLayers();
             trailLayer.clearLayers();
           }
           _context11.n = 5;
           return get('/messages?data=' + encodeURIComponent(JSON.stringify({
             from: trailLast + 1,
-            fields: 'timestamp,position.latitude,position.longitude,position.valid'
+            fields: 'timestamp,position.latitude,position.longitude,position.valid,' + WF.join(',')
           })));
         case 5:
           msgs = _context11.v;
           for (_i16 = 0; _i16 < msgs.length; _i16++) {
             x = msgs[_i16];
             if (x.timestamp > trailLast) trailLast = x.timestamp;
-            if (x['position.latitude'] && x['position.valid'] !== false) {
+            if (todayFilter(x)) {
               trailPts.push([x['position.latitude'], x['position.longitude']]);
               trailTs.push(x.timestamp);
             }
@@ -1629,6 +1647,6 @@ window.__ok=1;
 </script>
 <div id="diag" style="display:none;position:fixed;left:0;right:0;bottom:0;z-index:20000;background:#000;color:#0f0;font:2.4vh monospace;padding:1vh;word-break:break-all"></div>
 <script>if(!window.__ok&&window.__diagShow){window.__diagShow("ブラウザ: "+navigator.userAgent);window.__diagShow("版 tv8 / 本体の動作: 止まっている")}</script>
-<script>(function(){var V="202612050944";function chk(){try{var x=new XMLHttpRequest();x.open("GET",location.pathname+"?t="+new Date().getTime(),true);x.onload=function(){var m=/var V="(\d+)"/.exec(x.responseText);if(x.status===200&&m&&m[1]!==V){location.replace(location.pathname+"?v="+m[1])}};x.send()}catch(e){}}chk();setInterval(chk,1800000)})();</script>
+<script>(function(){var V="202612102306";function chk(){try{var x=new XMLHttpRequest();x.open("GET",location.pathname+"?t="+new Date().getTime(),true);x.onload=function(){var m=/var V="(\d+)"/.exec(x.responseText);if(x.status===200&&m&&m[1]!==V){location.replace(location.pathname+"?v="+m[1])}};x.send()}catch(e){}}chk();setInterval(chk,1800000)})();</script>
 </body>
 </html>

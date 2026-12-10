@@ -323,6 +323,20 @@ function drawTrail(pts,ts){
 }
 let first=true, lastServer=0;
 let trailDay=0, trailPts=[], trailTs=[], trailLast=0, viewDay=null, isToday=true;
+// 12/11 こたつで寝ているのに線が出た（オーナー）：家のWi-Fiが見えた後、GPSが家から13〜36mを行き来していた［実測］＝家の中のずれ。
+// → 家のWi-Fiが見えた後は、GPSが家から HOMEWIFI_M 以内の点を線に使わない。HOMEWIFI_M を超えた点が来たら外出として線を再開。
+// （GPSとWi-Fiは同じ記録に入らない［実測］。Wi-Fiが送られるのはGPSが取れない時だけ）
+const HOMEWIFI_M=40;
+function homeWifiFilter(){ let inHome=false;
+  return x=>{
+    if(x['wifi.mac.address']&&HOME_AP&&WF.some(k=>x[k]&&HOME_AP.has(x[k]))) inHome=true;
+    if(!(x['position.latitude']&&x['position.valid']!==false)) return false;
+    if(!HOME||!HOME_AP) return true;
+    const d=map.distance(HOME,L.latLng(x['position.latitude'],x['position.longitude']));
+    if(inHome&&d<=HOMEWIFI_M) return false;
+    if(d>HOMEWIFI_M) inHome=false;
+    return true } }
+let todayFilter=homeWifiFilter();
 // 軌跡に時刻の目印（10/27 オーナー指摘：家の周りで札が重なる → 減らしすぎ → もう少し出したい）
 // その日いちばん長くいた場所（緯度・経度の中央値）から HOME_M 以内は札を付けない（最初と最後の点は除く）。
 // 外では LABEL_MIN 分ごとに候補を作り、画面上で既に置いた札と重なるものだけ省く。拡大すると札が増える。
@@ -370,8 +384,8 @@ function showDayLabel(){ const l=$('dayLabel'); if(viewDay===null) return; if(is
 async function loadPast(d){
   // 過去の日：その日の 0:00〜24:00 をまとめて読み、全体が見えるように地図を合わせる
   $('dayLabel').textContent=dayText(d)+' を読み込み中…';
-  const msgs=await get('/messages?data='+encodeURIComponent(JSON.stringify({from:d,to:d+86399,fields:'timestamp,position.latitude,position.longitude,position.valid'})));
-  const ok=msgs.filter(x=>x['position.latitude']&&x['position.valid']!==false);
+  const msgs=await get('/messages?data='+encodeURIComponent(JSON.stringify({from:d,to:d+86399,fields:'timestamp,position.latitude,position.longitude,position.valid,'+WF.join(',')})));
+  const ok=msgs.filter(homeWifiFilter());
   const pts=ok.map(x=>[x['position.latitude'],x['position.longitude']]);
   drawTrail(pts,ok.map(x=>x.timestamp)); drawTimes(pts,ok.map(x=>x.timestamp)); if(pts.length) map.fitBounds(L.latLngBounds(dropBlips(pts,ok.map(x=>x.timestamp))[0]),{padding:[40,40],maxZoom:18});
   showDayLabel(); if(!pts.length) $('dayLabel').textContent=dayText(d)+'：記録なし';
@@ -484,9 +498,9 @@ async function tick(force){
     if(viewDay===null||(viewDay===trailDay&&day0!==trailDay&&viewDay>=day0-86400&&isToday)) viewDay=day0;
     isToday=(viewDay===day0);
     if(isToday){
-      if(trailDay!==day0){trailDay=day0; trailPts=[]; trailTs=[]; trailLast=day0-1; timeLayer.clearLayers(); trailLayer.clearLayers()}
-      const msgs=await get('/messages?data='+encodeURIComponent(JSON.stringify({from:trailLast+1,fields:'timestamp,position.latitude,position.longitude,position.valid'})));
-      for(const x of msgs){ if(x.timestamp>trailLast) trailLast=x.timestamp; if(x['position.latitude']&&x['position.valid']!==false){ trailPts.push([x['position.latitude'],x['position.longitude']]); trailTs.push(x.timestamp) } }
+      if(trailDay!==day0){trailDay=day0; trailPts=[]; trailTs=[]; trailLast=day0-1; todayFilter=homeWifiFilter(); timeLayer.clearLayers(); trailLayer.clearLayers()}
+      const msgs=await get('/messages?data='+encodeURIComponent(JSON.stringify({from:trailLast+1,fields:'timestamp,position.latitude,position.longitude,position.valid,'+WF.join(',')})));
+      for(const x of msgs){ if(x.timestamp>trailLast) trailLast=x.timestamp; if(todayFilter(x)){ trailPts.push([x['position.latitude'],x['position.longitude']]); trailTs.push(x.timestamp) } }
       if(msgs.length||!timeLayer.getLayers().length){ drawTrail(trailPts,trailTs); drawTimes(trailPts,trailTs) }
     }
     showDayLabel();
