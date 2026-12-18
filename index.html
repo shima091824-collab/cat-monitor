@@ -279,7 +279,7 @@ function dropBlips(pts,ts){
   return [pts.filter((p,i)=>keep[i]),ts.filter((t,i)=>keep[i])];
 }
 function drawTrail(pts,ts){
-  trailLayer.clearLayers(); if(!pts.length) return;
+  trailLayer.clearLayers(); if(!pts.length&&!HOME) return;   // 12/18 点が0件の日も家の円は出す
   [pts,ts]=dropBlips(pts,ts);
   const med=a=>{const b=[...a].sort((x,y)=>x-y);return b[Math.floor(b.length/2)]};
   const home=HOME||L.latLng(med(pts.map(p=>p[0])),med(pts.map(p=>p[1])));
@@ -334,14 +334,16 @@ let trailDay=0, trailPts=[], trailTs=[], trailLast=0, viewDay=null, isToday=true
 // 12/11 こたつで寝ているのに線が出た（オーナー）：家のWi-Fiが見えた後、GPSが家から13〜36mを行き来していた［実測］＝家の中のずれ。
 // → 家のWi-Fiが見えた後は、GPSが家から HOMEWIFI_M 以内の点を線に使わない。HOMEWIFI_M を超えた点が来たら外出として線を再開。
 // （GPSとWi-Fiは同じ記録に入らない［実測］。Wi-Fiが送られるのはGPSが取れない時だけ）
-const HOMEWIFI_M=40;
-function homeWifiFilter(){ let inHome=false;
+// 12/18 庭（家から2〜24m）だけで過ごした日に、夜中のWi-Fiから一日中「家の中」扱いになり線と円が全部消えた（オーナー指摘）［実測］
+// → 隠すのは「家のWi-Fiが最後に見えてから HOMEWIFI_SEC 以内」の点だけにする（それより後のGPSは外に出たとみなす）。
+const HOMEWIFI_M=40, HOMEWIFI_SEC=600;
+function homeWifiFilter(){ let inHome=false, lastW=-1e12;
   return x=>{
-    if(x['wifi.mac.address']&&HOME_AP&&WF.some(k=>x[k]&&HOME_AP.has(x[k]))) inHome=true;
+    if(x['wifi.mac.address']&&HOME_AP&&WF.some(k=>x[k]&&HOME_AP.has(x[k]))){ inHome=true; lastW=x.timestamp }
     if(!(x['position.latitude']&&x['position.valid']!==false)) return false;
     if(!HOME||!HOME_AP) return true;
     const d=map.distance(HOME,L.latLng(x['position.latitude'],x['position.longitude']));
-    if(inHome&&d<=HOMEWIFI_M) return false;
+    if(inHome&&d<=HOMEWIFI_M&&x.timestamp-lastW<=HOMEWIFI_SEC) return false;
     if(d>HOMEWIFI_M) inHome=false;
     return true } }
 let todayFilter=homeWifiFilter();
