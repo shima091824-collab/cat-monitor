@@ -331,21 +331,10 @@ function drawTrail(pts,ts){
 }
 let first=true, lastServer=0;
 let trailDay=0, trailPts=[], trailTs=[], trailLast=0, viewDay=null, isToday=true;
-// 12/11 こたつで寝ているのに線が出た（オーナー）：家のWi-Fiが見えた後、GPSが家から13〜36mを行き来していた［実測］＝家の中のずれ。
-// → 家のWi-Fiが見えた後は、GPSが家から HOMEWIFI_M 以内の点を線に使わない。HOMEWIFI_M を超えた点が来たら外出として線を再開。
-// （GPSとWi-Fiは同じ記録に入らない［実測］。Wi-Fiが送られるのはGPSが取れない時だけ）
-// 12/18 庭（家から2〜24m）だけで過ごした日に、夜中のWi-Fiから一日中「家の中」扱いになり線と円が全部消えた（オーナー指摘）［実測］
-// → 隠すのは「家のWi-Fiが最後に見えてから HOMEWIFI_SEC 以内」の点だけにする（それより後のGPSは外に出たとみなす）。
-const HOMEWIFI_M=40, HOMEWIFI_SEC=600;
-function homeWifiFilter(){ let inHome=false, lastW=-1e12;
-  return x=>{
-    if(x['wifi.mac.address']&&HOME_AP&&WF.some(k=>x[k]&&HOME_AP.has(x[k]))){ inHome=true; lastW=x.timestamp }
-    if(!(x['position.latitude']&&x['position.valid']!==false)) return false;
-    if(!HOME||!HOME_AP) return true;
-    const d=map.distance(HOME,L.latLng(x['position.latitude'],x['position.longitude']));
-    if(inHome&&d<=HOMEWIFI_M&&x.timestamp-lastW<=HOMEWIFI_SEC) return false;
-    if(d>HOMEWIFI_M) inHome=false;
-    return true } }
+// 12/11 こたつのずれを隠すため「家のWi-Fiの後、家から40m以内の点を線に使わない」を入れたが、
+// 12/18・12/19 庭への外出（家から4〜29m）まで全部隠れた（オーナー指摘）。家の中のずれと庭への外出は、記録の形（家Wi-Fi→続けてGPS・家から十数〜30m台）が同じで見分けられない［実測］。
+// 12/19 オーナー了承で隠す仕組みをやめ、12/10までの表示に戻す（有効なGPS点はすべて使う）。関数名は呼び出し元のため残す。
+function homeWifiFilter(){ return x=>!!(x['position.latitude']&&x['position.valid']!==false) }
 let todayFilter=homeWifiFilter();
 // 軌跡に時刻の目印（10/27 オーナー指摘：家の周りで札が重なる → 減らしすぎ → もう少し出したい）
 // その日いちばん長くいた場所（緯度・経度の中央値）から HOME_M 以内は札を付けない（最初と最後の点は除く）。
